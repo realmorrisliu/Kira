@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+/* 隐藏滚动条（Kira 组件使用） */
+@layer utilities {
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}

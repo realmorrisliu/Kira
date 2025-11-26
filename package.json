@@ -1,0 +1,16 @@
+{
+  "name": "kira",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @kira/web dev",
+    "dev:all": "concurrently \"pnpm dev\" \"pnpm dev:agent\"",
+    "dev:agent": "cd packages/agent && uv run fastapi dev main.py --port 8000",
+    "build": "pnpm --filter @kira/web build",
+    "start": "pnpm --filter @kira/web start",
+    "lint": "pnpm --filter @kira/web lint"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
