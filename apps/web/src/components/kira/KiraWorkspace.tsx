@@ -27,6 +27,10 @@ type AgentState = {
     start: number;
     end: number;
   };
+  ui_state?: {
+    type: 'meeting_proposal' | 'schedule_health' | 'conflict_resolver';
+    data: any;
+  };
 };
 
 export const KiraWorkspace: React.FC = () => {

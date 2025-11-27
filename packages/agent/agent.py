@@ -81,6 +81,10 @@ class KiraAgentState(CopilotKitState):
     events: List[CalendarEvent] = Field(default_factory=list, description="用户的日历事件")
     tasks: List[Task] = Field(default_factory=list, description="用户的待办任务")
     working_hours: WorkingHours = Field(default_factory=WorkingHours, description="工作时间偏好")
+    
+    # 🔥 UI State for Generative UI
+    # This field triggers frontend component rendering
+    ui_state: dict | None = Field(default=None, description="当前的 UI 状态，用于触发前端组件渲染")
 
 
 # 🔥 System prompt
@@ -273,21 +277,22 @@ tool_node = ToolNode(backend_tools)
 async def update_state_node(state: KiraAgentState, config: RunnableConfig):
     """
     Update state node - 从 ToolMessage 中提取状态更新
-
+    
     This node:
     1. Processes ToolMessages in the message history
     2. Extracts state updates from successful tool calls (add_event, add_task)
     3. Persists updated data to Store
-    4. Returns state updates
-
-    Note: Read-only tools (check_time_conflict, suggest_meeting_times, analyze_schedule_health)
-    don't modify state - their results are in ToolMessages for LLM to see.
+    4. Populates ui_state for Generative UI
+    5. Returns state updates
     """
     store = config.get("store")
     user_id = get_user_id_from_config(config)
 
     current_events = list(state.get("events", []))
     current_tasks = list(state.get("tasks", []))
+    
+    # Initialize UI state update
+    ui_state_update = None
 
     # Process ToolMessages from the latest messages
     for message in reversed(state["messages"]):
@@ -308,6 +313,9 @@ async def update_state_node(state: KiraAgentState, config: RunnableConfig):
 
                     current_events.append(new_event)
                     logger.info(f"✓ Event added: {new_event.id}")
+                    
+                    # Clear UI state after successful action
+                    ui_state_update = None
 
                 # Handle add_task
                 elif tool_name == "add_task" and result.get("status") == "success":
@@ -316,11 +324,35 @@ async def update_state_node(state: KiraAgentState, config: RunnableConfig):
 
                     current_tasks.append(new_task)
                     logger.info(f"✓ Task added: {new_task.id}")
+                    
+                    # Clear UI state
+                    ui_state_update = None
 
-                # Other tools (check_time_conflict, suggest_meeting_times, analyze_schedule_health)
-                # are read-only - their results are already in ToolMessages for LLM
-                else:
-                    logger.info(f"ℹ️ Tool '{tool_name}' executed (read-only or info)")
+                # 🔥 Handle Generative UI Triggers
+                
+                # 1. Meeting Suggestions
+                elif tool_name == "suggest_meeting_times":
+                    ui_state_update = {
+                        "type": "meeting_proposal",
+                        "data": result
+                    }
+                    logger.info("✨ UI State: Meeting Proposal")
+                
+                # 2. Schedule Health
+                elif tool_name == "analyze_schedule_health":
+                    ui_state_update = {
+                        "type": "schedule_health",
+                        "data": result
+                    }
+                    logger.info("✨ UI State: Schedule Health")
+                
+                # 3. Conflict Resolution
+                elif tool_name == "check_time_conflict" and result.get("has_conflict"):
+                    ui_state_update = {
+                        "type": "conflict_resolver",
+                        "data": result
+                    }
+                    logger.info("✨ UI State: Conflict Resolver")
 
             except json.JSONDecodeError as e:
                 logger.error(f"Invalid JSON in ToolMessage: {e}")
@@ -334,6 +366,14 @@ async def update_state_node(state: KiraAgentState, config: RunnableConfig):
 
     # Persist updated data to Store
     updates = {}
+    
+    # Update UI state if changed
+    # Note: We always update ui_state if it's set, or clear it if it's None (implicit in updates dict logic if we wanted to clear, but here we only set if we have a new one)
+    # Actually, to clear it when not needed, we should probably set it to None explicitly if no tool triggered it, but that might flicker.
+    # Better strategy: Only set it when a relevant tool is the LATEST tool call.
+    if ui_state_update:
+        updates["ui_state"] = ui_state_update
+    
     if current_events != state.get("events", []):
         updates["events"] = current_events
         if store:

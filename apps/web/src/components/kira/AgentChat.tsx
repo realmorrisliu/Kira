@@ -1,11 +1,11 @@
-'use client';
-
 import React, { useState, useEffect, useRef } from 'react';
 import { X, CornerDownLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useCopilotChatHeadless_c } from '@copilotkit/react-core';
+import { useCopilotChatHeadless_c, useCoAgent } from '@copilotkit/react-core';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { MeetingProposalCard, ScheduleHealthCard, ConflictResolverCard } from './ChatUIComponents';
+import { ThinkingIndicator } from './ThinkingIndicator';
 
 interface AgentChatProps {
   open: boolean;
@@ -13,6 +13,14 @@ interface AgentChatProps {
   onCommand?: (command: string) => void;
   onInputChange?: (value: string) => void;
 }
+
+// Define Agent State type (subset needed for UI)
+type AgentState = {
+  ui_state?: {
+    type: 'meeting_proposal' | 'schedule_health' | 'conflict_resolver';
+    data: any;
+  };
+};
 
 export const AgentChat: React.FC<AgentChatProps> = ({
   open,
@@ -24,8 +32,13 @@ export const AgentChat: React.FC<AgentChatProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // CopilotKit Chat Hook (Headless) - 使用新 API
-  const { messages, sendMessage } = useCopilotChatHeadless_c();
+  // CopilotKit Chat Hook (Headless)
+  const { messages, sendMessage, isLoading } = useCopilotChatHeadless_c();
+
+  // Listen to Agent State for Generative UI
+  const { state: agentState } = useCoAgent<AgentState>({
+    name: 'kira_calendar_agent',
+  });
 
   // Handle Esc to collapse
   useEffect(() => {
@@ -53,13 +66,13 @@ export const AgentChat: React.FC<AgentChatProps> = ({
   // Scroll to bottom of messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, open]);
+  }, [messages, open, agentState?.ui_state]);
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!inputValue.trim()) return;
 
-    // Send message to agent (using new API)
+    // Send message to agent
     sendMessage({
       id: Date.now().toString(),
       role: 'user',
@@ -87,7 +100,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
         initial={false}
         animate={{
           width: open ? 600 : 300,
-          height: open ? 400 : 48,
+          height: open ? 500 : 48, // Increased height for UI cards
           borderRadius: open ? 24 : 24,
         }}
         transition={{
@@ -121,7 +134,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
 
               {/* Messages */}
               <div className="flex-1 overflow-y-auto p-4 pt-0">
-                {messages.length === 0 ? (
+                {messages.length === 0 && !agentState?.ui_state ? (
                   <div className="flex h-full flex-col items-center justify-center text-center text-black/30 dark:text-white/30">
                     <p className="text-sm font-medium">How can I help you?</p>
                   </div>
@@ -131,17 +144,18 @@ export const AgentChat: React.FC<AgentChatProps> = ({
                       const isUser = m.role === 'user';
                       const content = m.content || '';
 
+                      if (!content.trim()) return null;
+
                       return (
                         <div
                           key={m.id || idx}
                           className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
                         >
                           <div
-                            className={`max-w-[85%] rounded-2xl px-5 py-3 text-sm leading-relaxed ${
-                              isUser
-                                ? 'bg-black text-white dark:bg-white dark:text-black'
-                                : 'bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-200'
-                            }`}
+                            className={`max-w-[85%] rounded-2xl px-5 py-3 text-sm leading-relaxed ${isUser
+                              ? 'bg-black text-white dark:bg-white dark:text-black'
+                              : 'bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-200'
+                              }`}
                           >
                             {isUser ? (
                               <div>{content}</div>
@@ -219,6 +233,38 @@ export const AgentChat: React.FC<AgentChatProps> = ({
                         </div>
                       );
                     })}
+
+                    {/* Generative UI Area */}
+                    <AnimatePresence>
+                      {agentState?.ui_state && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 10 }}
+                          className="flex justify-start"
+                        >
+                          {agentState.ui_state.type === 'meeting_proposal' && (
+                            <MeetingProposalCard data={agentState.ui_state.data} />
+                          )}
+                          {agentState.ui_state.type === 'schedule_health' && (
+                            <ScheduleHealthCard data={agentState.ui_state.data} />
+                          )}
+                          {agentState.ui_state.type === 'conflict_resolver' && (
+                            <ConflictResolverCard data={agentState.ui_state.data} />
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    {/* Thinking Indicator */}
+                    <AnimatePresence>
+                      {isLoading && (
+                        <div className="flex justify-start">
+                          <ThinkingIndicator />
+                        </div>
+                      )}
+                    </AnimatePresence>
+
                     <div ref={messagesEndRef} />
                   </div>
                 )}
