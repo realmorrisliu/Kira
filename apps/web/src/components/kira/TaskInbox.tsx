@@ -1,8 +1,8 @@
 'use client';
 
-import React from "react";
-import { motion } from "framer-motion";
-import { Inbox, GripVertical, Plus } from "lucide-react";
+import React from 'react';
+import { motion } from 'framer-motion';
+import { Inbox, GripVertical, Plus } from 'lucide-react';
 
 interface Task {
   id: string;
@@ -11,10 +11,10 @@ interface Task {
 }
 
 const MOCK_TASKS: Task[] = [
-  { id: "1", title: "Review PR #123", tag: "Dev" },
-  { id: "2", title: "Write blog post about Kira", tag: "Writing" },
-  { id: "3", title: "Call Mom", tag: "Personal" },
-  { id: "4", title: "Update documentation", tag: "Dev" },
+  { id: '1', title: 'Review PR #123', tag: 'Dev' },
+  { id: '2', title: 'Write blog post about Kira', tag: 'Writing' },
+  { id: '3', title: 'Call Mom', tag: 'Personal' },
+  { id: '4', title: 'Update documentation', tag: 'Dev' },
 ];
 
 export const TaskInbox: React.FC = () => {
@@ -37,7 +37,7 @@ export const TaskInbox: React.FC = () => {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.1 }}
-            whileHover={{ scale: 1.02, backgroundColor: "rgba(0,0,0,0.05)" }}
+            whileHover={{ scale: 1.02, backgroundColor: 'rgba(0,0,0,0.05)' }}
             className="group flex cursor-grab items-center gap-3 rounded-xl border border-black/5 bg-white/40 p-3 transition-colors duration-300 active:cursor-grabbing dark:border-white/5 dark:bg-white/5 dark:hover:bg-white/10"
           >
             <GripVertical className="h-4 w-4 text-black/20 opacity-0 transition-opacity group-hover:opacity-100 dark:text-white/20" />

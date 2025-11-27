@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { X, Trash2, Clock, Tag } from "lucide-react";
-import type { CalendarEvent, EventType } from "@/types/kira";
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { X, Trash2, Clock, Tag } from 'lucide-react';
+import type { CalendarEvent, EventType } from '@/types/kira';
 
 interface EventDetailsProps {
   event: CalendarEvent | null;
@@ -14,12 +14,12 @@ interface EventDetailsProps {
 }
 
 const EVENT_TYPES: { type: EventType; color: string; label: string }[] = [
-  { type: "work", color: "bg-indigo-500", label: "Work" },
-  { type: "personal", color: "bg-emerald-500", label: "Personal" },
-  { type: "urgent", color: "bg-orange-500", label: "Urgent" },
-  { type: "wellness", color: "bg-rose-500", label: "Wellness" },
-  { type: "study", color: "bg-teal-500", label: "Study" },
-  { type: "social", color: "bg-pink-500", label: "Social" },
+  { type: 'work', color: 'bg-indigo-500', label: 'Work' },
+  { type: 'personal', color: 'bg-emerald-500', label: 'Personal' },
+  { type: 'urgent', color: 'bg-orange-500', label: 'Urgent' },
+  { type: 'wellness', color: 'bg-rose-500', label: 'Wellness' },
+  { type: 'study', color: 'bg-teal-500', label: 'Study' },
+  { type: 'social', color: 'bg-pink-500', label: 'Social' },
 ];
 
 export const EventDetails: React.FC<EventDetailsProps> = ({
@@ -30,8 +30,8 @@ export const EventDetails: React.FC<EventDetailsProps> = ({
   onDelete,
 }) => {
   // Use event data directly for initialization, reset when event changes via key prop
-  const [title, setTitle] = useState(event?.title || "");
-  const [type, setType] = useState<EventType>(event?.type || "work");
+  const [title, setTitle] = useState(event?.title || '');
+  const [type, setType] = useState<EventType>(event?.type || 'work');
 
   // Auto-save on change (debounced for better performance)
   useEffect(() => {
@@ -68,11 +68,11 @@ export const EventDetails: React.FC<EventDetailsProps> = ({
             {/* Header Actions */}
             <div className="mb-4 flex items-center justify-between">
               <div className="flex gap-2">
-                {EVENT_TYPES.map(t => (
+                {EVENT_TYPES.map((t) => (
                   <button
                     key={t.type}
                     onClick={() => setType(t.type)}
-                    className={`h-4 w-4 rounded-full transition-transform hover:scale-110 ${t.color} ${type === t.type ? "scale-110 ring-2 ring-black/20 dark:ring-white/20" : "opacity-50 hover:opacity-100"}`}
+                    className={`h-4 w-4 rounded-full transition-transform hover:scale-110 ${t.color} ${type === t.type ? 'scale-110 ring-2 ring-black/20 dark:ring-white/20' : 'opacity-50 hover:opacity-100'}`}
                     title={t.label}
                   />
                 ))}
@@ -100,7 +100,7 @@ export const EventDetails: React.FC<EventDetailsProps> = ({
             <input
               type="text"
               value={title}
-              onChange={e => setTitle(e.target.value)}
+              onChange={(e) => setTitle(e.target.value)}
               className="mb-4 w-full bg-transparent text-2xl font-bold text-black outline-none placeholder:text-black/20 dark:text-white dark:placeholder:text-white/20"
               placeholder="Event Title"
             />
@@ -109,8 +109,8 @@ export const EventDetails: React.FC<EventDetailsProps> = ({
             <div className="flex items-center gap-2 text-sm text-black/60 dark:text-white/60">
               <Clock className="h-4 w-4" />
               <span>
-                {event.start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} -{" "}
-                {event.end.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                {event.start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} -{' '}
+                {event.end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
             </div>
 

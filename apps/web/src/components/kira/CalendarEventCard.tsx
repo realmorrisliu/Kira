@@ -1,9 +1,9 @@
 'use client';
 
-import React from "react";
-import { motion } from "framer-motion";
-import type { CalendarEvent } from "@/types/kira";
-import { getEventColor } from "@/utils/kiraStyles";
+import React from 'react';
+import { motion } from 'framer-motion';
+import type { CalendarEvent } from '@/types/kira';
+import { getEventColor } from '@/utils/kiraStyles';
 
 interface CalendarEventCardProps {
   event: CalendarEvent;
@@ -19,12 +19,12 @@ export const CalendarEventCard: React.FC<CalendarEventCardProps> = ({
   onClick,
   topOffset,
   height,
-  left = "0%",
-  width = "100%",
+  left = '0%',
+  width = '100%',
 }) => {
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.9, width: "100%" }}
+      initial={{ opacity: 0, scale: 0.9, width: '100%' }}
       animate={{
         opacity: 1,
         scale: 1,
@@ -33,7 +33,7 @@ export const CalendarEventCard: React.FC<CalendarEventCardProps> = ({
         left,
         width,
       }}
-      whileHover={{ scale: 1.02, zIndex: 20, cursor: "pointer" }}
+      whileHover={{ scale: 1.02, zIndex: 20, cursor: 'pointer' }}
       onClick={onClick}
       className={`group absolute flex flex-col rounded-xl border border-white/10 shadow-lg ring-1 ring-black/5 backdrop-blur-md transition-colors duration-300 ${getEventColor(event.type)}`}
       style={{ top: `${topOffset}px` }}
@@ -42,8 +42,8 @@ export const CalendarEventCard: React.FC<CalendarEventCardProps> = ({
       <div className="flex-1 p-2 text-xs">
         <div className="font-semibold">{event.title}</div>
         <div className="opacity-70">
-          {event.start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}-
-          {event.end.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          {event.start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}-
+          {event.end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </div>
       </div>
     </motion.div>

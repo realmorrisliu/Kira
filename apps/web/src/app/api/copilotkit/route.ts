@@ -11,13 +11,12 @@ import {
   CopilotRuntime,
   ExperimentalEmptyAdapter,
   copilotRuntimeNextJSAppRouterEndpoint,
-} from "@copilotkit/runtime";
-import { LangGraphHttpAgent } from "@ag-ui/langgraph";
-import { NextRequest } from "next/server";
+} from '@copilotkit/runtime';
+import { LangGraphHttpAgent } from '@ag-ui/langgraph';
+import { NextRequest } from 'next/server';
 
 // Agent API URL（从环境变量读取）
-const AGENT_API_URL =
-  process.env.NEXT_PUBLIC_AGENT_API_URL || "http://localhost:8000";
+const AGENT_API_URL = process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://localhost:8000';
 
 // 初始化 CopilotRuntime
 const runtime = new CopilotRuntime({
@@ -34,7 +33,7 @@ const serviceAdapter = new ExperimentalEmptyAdapter();
 const { POST: handlePOST } = copilotRuntimeNextJSAppRouterEndpoint({
   runtime,
   serviceAdapter,
-  endpoint: "/api/copilotkit",
+  endpoint: '/api/copilotkit',
 });
 
 // 导出 POST 方法
@@ -42,16 +41,16 @@ export async function POST(req: NextRequest) {
   try {
     return await handlePOST(req);
   } catch (error) {
-    console.error("CopilotKit runtime error:", error);
+    console.error('CopilotKit runtime error:', error);
 
     return new Response(
       JSON.stringify({
-        error: "CopilotKit runtime error",
-        message: error instanceof Error ? error.message : "Unknown error",
+        error: 'CopilotKit runtime error',
+        message: error instanceof Error ? error.message : 'Unknown error',
       }),
       {
         status: 500,
-        headers: { "Content-Type": "application/json" },
+        headers: { 'Content-Type': 'application/json' },
       }
     );
   }
@@ -62,9 +61,9 @@ export async function OPTIONS(req: NextRequest) {
   return new Response(null, {
     status: 204,
     headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     },
   });
 }

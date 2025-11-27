@@ -1,18 +1,20 @@
 """
-Kira Calendar Agent - LangGraph Implementation
+Kira Calendar Agent - LangGraph Implementation with Standard ReAct Pattern
 This agent helps users manage their calendar events and tasks.
 Uses OpenRouter for flexible model selection.
 Supports SQLite (local dev) and Turso embedded replica (production) for persistent state storage.
 """
 
 import os
+import json
 import logging
 from typing import Annotated, List, Literal
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
-from langchain_core.messages import BaseMessage, SystemMessage, AIMessage
+from langgraph.prebuilt import ToolNode
+from langchain_core.messages import BaseMessage, SystemMessage, AIMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import RetryPolicy
@@ -81,87 +83,8 @@ class KiraAgentState(CopilotKitState):
     working_hours: WorkingHours = Field(default_factory=WorkingHours, description="工作时间偏好")
 
 
-async def chat_node(state: KiraAgentState, config: RunnableConfig):
-    """
-    Main chat node - calls LLM and binds tools with error handling
-
-    This node:
-    1. Loads persisted data from Store (events, tasks)
-    2. Gets frontend actions (UI operations) from state
-    3. Initializes the LLM model via OpenRouter
-    4. Binds both frontend actions and backend tools to the model
-    5. Calls the LLM with system prompt and conversation history
-    6. Processes tool calls and updates shared state
-    7. Persists updated data to Store
-    8. Returns the response with proper error handling
-    """
-    try:
-        # 🔥 0. Load persisted data from Store
-        store = config.get("store")
-        user_id = "default"  # Single user app, use fixed ID
-
-        if store:
-            # Load events from store
-            events_namespace = ("kira", user_id, "events")
-            stored_events = await store.aget(events_namespace, "all_events")
-            if stored_events and stored_events.value:
-                # Restore events from store to state
-                state["events"] = stored_events.value
-                logger.info(f"📚 Loaded {len(stored_events.value)} events from Store")
-
-            # Load tasks from store
-            tasks_namespace = ("kira", user_id, "tasks")
-            stored_tasks = await store.aget(tasks_namespace, "all_tasks")
-            if stored_tasks and stored_tasks.value:
-                # Restore tasks from store to state
-                state["tasks"] = stored_tasks.value
-                logger.info(f"📚 Loaded {len(stored_tasks.value)} tasks from Store")
-
-            # Load preferences from store
-            prefs_namespace = ("kira", user_id, "preferences")
-            stored_prefs = await store.aget(prefs_namespace, "working_hours")
-            if stored_prefs and stored_prefs.value:
-                state["working_hours"] = stored_prefs.value
-                logger.info(f"📚 Loaded working hours from Store")
-
-        # 1. Get frontend actions registered via useCopilotAction (for UI operations)
-        frontend_actions = state.get("copilotkit", {}).get("actions", [])
-        logger.info(f"🔧 Loaded {len(frontend_actions)} frontend actions")
-
-        # 2. Backend tools (for data validation and business logic)
-        backend_tools = [
-            add_calendar_event,
-            check_time_conflict,
-            add_task,
-            suggest_meeting_times,
-            analyze_schedule_health
-        ]
-        logger.info(f"🔧 Loaded {len(backend_tools)} backend tools")
-
-        # 3. Initialize LLM via OpenRouter
-        # OpenRouter provides access to multiple models with a unified API
-        model = ChatOpenAI(
-            model=os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini"),
-            api_key=os.getenv("OPENROUTER_API_KEY"),
-            base_url="https://openrouter.ai/api/v1",
-            temperature=0.7,
-            streaming=True,
-            timeout=30.0,  # 🔥 Add 30-second timeout
-            max_retries=2,  # 🔥 Add automatic retry (2 times)
-            default_headers={
-                "HTTP-Referer": "https://realmorrisliu.com",  # Optional: for rankings
-                "X-Title": "Kira Calendar Agent",  # Optional: for rankings
-            },
-        )
-
-        # 4. Bind all tools to the model (frontend + backend)
-        all_tools = frontend_actions + backend_tools
-        model_with_tools = model.bind_tools(all_tools)
-        logger.info(f"🔧 Total tools available: {len(all_tools)}")
-
-        # 5. Define system prompt
-        system_message = SystemMessage(
-            content="""You are Kira, an intelligent and efficient calendar assistant.
+# 🔥 System prompt
+SYSTEM_PROMPT = """You are Kira, an intelligent and efficient calendar assistant.
 
 Your capabilities:
 - Help users schedule events and manage their calendar
@@ -216,123 +139,263 @@ CRITICAL GUIDELINES:
    - Always confirm actions before executing tools
 
 Remember: Your goal is to prevent scheduling conflicts and help users maintain a healthy, balanced schedule."""
-        )
 
-        # 5. Call LLM with full conversation history
-        logger.info("💬 Calling LLM...")
-        response = await model_with_tools.ainvoke(
-            [system_message, *state["messages"]], config
-        )
-        logger.info("✓ LLM response received")
 
-        # 6. 🔥 Process tool calls and update shared state
-        updated_state = {"messages": [response]}
+def get_user_id_from_config(config: RunnableConfig) -> str:
+    """
+    从 RunnableConfig 中提取用户 ID
 
-        # Check if the response contains tool calls
-        if hasattr(response, 'tool_calls') and response.tool_calls:
-            logger.info(f"🔧 Processing {len(response.tool_calls)} tool calls")
+    支持两种模式：
+    1. Self-hosted: 从 configurable.copilotkit_auth 提取
+    2. LangGraph Platform: 从 configuration.langgraph_auth_user 提取
+    """
+    # Self-hosted mode
+    if "configurable" in config and "copilotkit_auth" in config["configurable"]:
+        auth_token = config["configurable"]["copilotkit_auth"]
+        if auth_token:
+            # 简单验证：假设 token 格式为 "user_{user_id}"
+            # 生产环境应使用 JWT 验证
+            if auth_token.startswith("user_"):
+                user_id = auth_token.split("_", 1)[1]
+                logger.info(f"✓ User authenticated: {user_id}")
+                return user_id
+            else:
+                logger.warning(f"Invalid auth token format: {auth_token}")
 
-            # Get current state data
-            current_events = list(state.get("events", []))
-            current_tasks = list(state.get("tasks", []))
+    # LangGraph Platform mode
+    if "configuration" in config and "langgraph_auth_user" in config["configuration"]:
+        user_id = config["configuration"]["langgraph_auth_user"]["identity"]
+        logger.info(f"✓ User authenticated (LangGraph Platform): {user_id}")
+        return user_id
 
-            for tool_call in response.tool_calls:
-                tool_name = tool_call.get("name")
-                tool_args = tool_call.get("args", {})
+    # Fallback: 单用户模式
+    logger.warning("No authentication found, using default user_id")
+    return "default"
 
-                logger.info(f"📞 Tool call: {tool_name}")
 
-                # 🔥 Handle backend tool calls (add_calendar_event, add_task)
-                # These tools have already validated the data in tools.py
-                if tool_name == "add_calendar_event":
-                    logger.info(f"📅 Adding event: {tool_args.get('title')}")
-                    try:
-                        # The tool has already validated, just extract the result
-                        # Tools return a dict with event data
-                        new_event = CalendarEvent(
-                            id=tool_args.get("id", f"event_{int(datetime.now().timestamp() * 1000)}"),
-                            title=tool_args["title"],
-                            start=tool_args["start"],
-                            end=tool_args["end"],
-                            type=tool_args.get("type", "work"),
-                            description=tool_args.get("description")
-                        )
-                        current_events.append(new_event)
-                        logger.info(f"✓ Event added: {new_event.id}")
-                    except Exception as e:
-                        logger.error(f"❌ Failed to add event: {e}")
+async def agent_node(state: KiraAgentState, config: RunnableConfig):
+    """
+    Agent node - 调用 LLM，返回 AIMessage（可能包含 tool_calls）
 
-                elif tool_name == "add_task":
-                    logger.info(f"✅ Adding task: {tool_args.get('title')}")
-                    try:
-                        new_task = Task(
-                            id=tool_args.get("id", f"task_{int(datetime.now().timestamp() * 1000)}"),
-                            title=tool_args["title"],
-                            tag=tool_args.get("tag", "work"),
-                            status="todo",
-                            created_at=tool_args.get("created_at", datetime.now().isoformat())
-                        )
-                        current_tasks.append(new_task)
-                        logger.info(f"✓ Task added: {new_task.id}")
-                    except Exception as e:
-                        logger.error(f"❌ Failed to add task: {e}")
+    This node:
+    1. Loads persisted data from Store (events, tasks)
+    2. Gets frontend actions (UI operations) from state
+    3. Initializes the LLM model via OpenRouter
+    4. Binds both frontend actions and backend tools to the model
+    5. Calls the LLM with system prompt and conversation history
+    6. Returns AIMessage (with or without tool_calls)
+    """
+    # 🔥 Load persisted data from Store
+    store = config.get("store")
+    user_id = get_user_id_from_config(config)
 
-                # 🔥 Other backend tools (check_time_conflict, suggest_meeting_times, analyze_schedule_health)
-                # These are read-only tools that don't modify state
-                # Their results are included in the AI response automatically
+    # Load events from store
+    if store:
+        events_namespace = ("kira", user_id, "events")
+        stored_events = await store.aget(events_namespace, "all_events")
+        if stored_events and stored_events.value:
+            state["events"] = stored_events.value
+            logger.info(f"📚 Loaded {len(stored_events.value)} events from Store")
+
+        # Load tasks from store
+        tasks_namespace = ("kira", user_id, "tasks")
+        stored_tasks = await store.aget(tasks_namespace, "all_tasks")
+        if stored_tasks and stored_tasks.value:
+            state["tasks"] = stored_tasks.value
+            logger.info(f"📚 Loaded {len(stored_tasks.value)} tasks from Store")
+
+        # Load preferences from store
+        prefs_namespace = ("kira", user_id, "preferences")
+        stored_prefs = await store.aget(prefs_namespace, "working_hours")
+        if stored_prefs and stored_prefs.value:
+            state["working_hours"] = stored_prefs.value
+            logger.info(f"📚 Loaded working hours from Store")
+
+    # Get frontend actions registered via useCopilotAction
+    frontend_actions = state.get("copilotkit", {}).get("actions", [])
+    logger.info(f"🔧 Loaded {len(frontend_actions)} frontend actions")
+
+    # Backend tools (for data validation and business logic)
+    backend_tools = [
+        add_calendar_event,
+        check_time_conflict,
+        add_task,
+        suggest_meeting_times,
+        analyze_schedule_health
+    ]
+    logger.info(f"🔧 Loaded {len(backend_tools)} backend tools")
+
+    # Initialize LLM via OpenRouter
+    model = ChatOpenAI(
+        model=os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini"),
+        api_key=os.getenv("OPENROUTER_API_KEY"),
+        base_url="https://openrouter.ai/api/v1",
+        temperature=0.7,
+        streaming=True,
+        timeout=30.0,
+        max_retries=2,
+        default_headers={
+            "HTTP-Referer": "https://realmorrisliu.com",
+            "X-Title": "Kira Calendar Agent",
+        },
+    )
+
+    # Bind all tools to the model
+    all_tools = frontend_actions + backend_tools
+    model_with_tools = model.bind_tools(all_tools)
+    logger.info(f"🔧 Total tools available: {len(all_tools)}")
+
+    # Call LLM with full conversation history
+    logger.info("💬 Calling LLM...")
+    response = await model_with_tools.ainvoke(
+        [SystemMessage(content=SYSTEM_PROMPT), *state["messages"]], config
+    )
+    logger.info("✓ LLM response received")
+
+    return {"messages": [response]}
+
+
+# 🔥 Backend tools (using LangGraph's built-in ToolNode)
+backend_tools = [
+    add_calendar_event,
+    check_time_conflict,
+    add_task,
+    suggest_meeting_times,
+    analyze_schedule_health
+]
+tool_node = ToolNode(backend_tools)
+
+
+async def update_state_node(state: KiraAgentState, config: RunnableConfig):
+    """
+    Update state node - 从 ToolMessage 中提取状态更新
+
+    This node:
+    1. Processes ToolMessages in the message history
+    2. Extracts state updates from successful tool calls (add_event, add_task)
+    3. Persists updated data to Store
+    4. Returns state updates
+
+    Note: Read-only tools (check_time_conflict, suggest_meeting_times, analyze_schedule_health)
+    don't modify state - their results are in ToolMessages for LLM to see.
+    """
+    store = config.get("store")
+    user_id = get_user_id_from_config(config)
+
+    current_events = list(state.get("events", []))
+    current_tasks = list(state.get("tasks", []))
+
+    # Process ToolMessages from the latest messages
+    for message in reversed(state["messages"]):
+        if isinstance(message, ToolMessage):
+            try:
+                tool_name = message.name
+                result = json.loads(message.content)
+
+                # Handle add_calendar_event
+                if tool_name == "add_calendar_event" and result.get("status") == "success":
+                    # Validate with Pydantic
+                    new_event = CalendarEvent(**result)
+
+                    # Business logic validation
+                    if len(new_event.title) > 200:
+                        logger.error(f"Event title too long: {new_event.title[:50]}...")
+                        continue
+
+                    current_events.append(new_event)
+                    logger.info(f"✓ Event added: {new_event.id}")
+
+                # Handle add_task
+                elif tool_name == "add_task" and result.get("status") == "success":
+                    # Validate with Pydantic
+                    new_task = Task(**result)
+
+                    current_tasks.append(new_task)
+                    logger.info(f"✓ Task added: {new_task.id}")
+
+                # Other tools (check_time_conflict, suggest_meeting_times, analyze_schedule_health)
+                # are read-only - their results are already in ToolMessages for LLM
                 else:
-                    logger.info(f"ℹ️ Tool '{tool_name}' executed (read-only)")
+                    logger.info(f"ℹ️ Tool '{tool_name}' executed (read-only or info)")
 
-            # Update state with new events and tasks
-            if current_events != state.get("events", []):
-                updated_state["events"] = current_events
-                logger.info(f"📊 State updated: {len(current_events)} events")
+            except json.JSONDecodeError as e:
+                logger.error(f"Invalid JSON in ToolMessage: {e}")
+                continue
+            except ValidationError as e:
+                logger.error(f"Validation error: {e}")
+                continue
+            except Exception as e:
+                logger.error(f"Unexpected error processing tool result: {e}", exc_info=True)
+                continue
 
-            if current_tasks != state.get("tasks", []):
-                updated_state["tasks"] = current_tasks
-                logger.info(f"📊 State updated: {len(current_tasks)} tasks")
+    # Persist updated data to Store
+    updates = {}
+    if current_events != state.get("events", []):
+        updates["events"] = current_events
+        if store:
+            await store.aput(("kira", user_id, "events"), "all_events", current_events)
+            logger.info(f"💾 Saved {len(current_events)} events to Store")
 
-        # 🔥 7. Persist updated data to Store
-        if store and updated_state.get("events") is not None:
-            events_namespace = ("kira", user_id, "events")
-            await store.aput(
-                events_namespace,
-                "all_events",
-                updated_state["events"]
-            )
-            logger.info(f"💾 Saved {len(updated_state['events'])} events to Store")
+    if current_tasks != state.get("tasks", []):
+        updates["tasks"] = current_tasks
+        if store:
+            await store.aput(("kira", user_id, "tasks"), "all_tasks", current_tasks)
+            logger.info(f"💾 Saved {len(current_tasks)} tasks to Store")
 
-        if store and updated_state.get("tasks") is not None:
-            tasks_namespace = ("kira", user_id, "tasks")
-            await store.aput(
-                tasks_namespace,
-                "all_tasks",
-                updated_state["tasks"]
-            )
-            logger.info(f"💾 Saved {len(updated_state['tasks'])} tasks to Store")
+    return updates
 
-        if store and updated_state.get("working_hours") is not None:
-            prefs_namespace = ("kira", user_id, "preferences")
-            await store.aput(
-                prefs_namespace,
-                "working_hours",
-                updated_state["working_hours"]
-            )
-            logger.info(f"💾 Saved working hours to Store")
 
-        return updated_state
+def should_continue(state: KiraAgentState) -> Literal["tools", "END"]:
+    """
+    Conditional routing - 判断是否需要继续调用工具
 
-    except TimeoutError as e:
-        # Handle timeout specifically
-        logger.error(f"⏱️ LLM timeout after 30s: {e}")
-        error_msg = AIMessage(content="抱歉，响应超时了，请稍后再试。如果问题持续，请联系支持。")
-        return {"messages": [error_msg]}
+    Returns:
+        "tools": If LLM returned tool_calls (route to tool_node)
+        "END": If LLM didn't return tool_calls (end conversation)
+    """
+    last_message = state["messages"][-1]
 
-    except Exception as e:
-        # Handle all other errors
-        logger.error(f"❌ Error in chat_node: {e}", exc_info=True)
-        # Re-raise to let retry policy handle it
-        raise
+    # If LLM returned tool_calls, route to tools node
+    if hasattr(last_message, "tool_calls") and last_message.tool_calls:
+        logger.info(f"🔧 Routing to tools node ({len(last_message.tool_calls)} tool calls)")
+        return "tools"
+
+    # Otherwise, end the conversation
+    logger.info("✓ No tool calls, ending conversation turn")
+    return "END"
+
+
+def should_retry_error(error: Exception) -> bool:
+    """
+    判断错误是否应该重试
+
+    Returns:
+        True: Retry the operation (network errors, rate limits)
+        False: Don't retry (validation errors, business logic errors)
+    """
+    # Network errors → retry
+    if isinstance(error, (TimeoutError, ConnectionError, OSError)):
+        logger.warning(f"Network error, will retry: {error}")
+        return True
+
+    # LLM API rate limit → retry
+    if "rate_limit" in str(error).lower() or "429" in str(error):
+        logger.warning(f"Rate limit error, will retry: {error}")
+        return True
+
+    # Business logic errors → don't retry
+    if isinstance(error, (ValueError, TypeError, KeyError)):
+        logger.error(f"Business logic error, won't retry: {error}")
+        return False
+
+    # Validation errors → don't retry
+    if "ValidationError" in type(error).__name__:
+        logger.error(f"Validation error, won't retry: {error}")
+        return False
+
+    # Default: don't retry
+    logger.error(f"Unknown error, won't retry: {error}")
+    return False
 
 
 async def get_checkpointer():
@@ -361,25 +424,36 @@ async def get_checkpointer():
     return checkpointer, turso_checkpointer
 
 
-# Build the StateGraph
+# 🔥 Build the StateGraph with standard ReAct pattern
 workflow = StateGraph(KiraAgentState)
 
-# Add nodes with retry policy for error handling
-# 🔥 RetryPolicy: Automatically retry on failures
+# Add nodes with retry policy
 workflow.add_node(
-    "chat",
-    chat_node,
+    "agent",
+    agent_node,
     retry_policy=RetryPolicy(
-        max_attempts=3,  # Try up to 3 times
-        initial_interval=1.0,  # Wait 1 second before first retry
-        backoff_factor=2.0,  # Double wait time for each retry (1s, 2s, 4s)
-        retry_on=lambda e: isinstance(e, (TimeoutError, ConnectionError)),  # Only retry on network issues
+        max_attempts=3,
+        initial_interval=1.0,
+        backoff_factor=2.0,
+        retry_on=should_retry_error,
     )
 )
+workflow.add_node("tools", tool_node)
+workflow.add_node("update_state", update_state_node)
 
-# Define edges
-workflow.set_entry_point("chat")
-workflow.add_edge("chat", END)
+# Set entry point
+workflow.set_entry_point("agent")
+
+# Add conditional edges: agent → tools or END
+workflow.add_conditional_edges(
+    "agent",
+    should_continue,
+    {"tools": "tools", "END": END}
+)
+
+# Add edges: tools → update_state → agent (loop back)
+workflow.add_edge("tools", "update_state")
+workflow.add_edge("update_state", "agent")
 
 # Note: Graph compilation is done in main.py after async initialization
-# This allows proper setup of async checkpointer
+# This allows proper setup of async checkpointer and store

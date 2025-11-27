@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from "react";
-import { useCoAgent } from "@copilotkit/react-core";
-import { useCopilotChatHeadless_c } from "@copilotkit/react-core";
-import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, Loader2, Mic, Settings } from "lucide-react";
-import type { EventType } from "@/types/kira";
+import React, { useState, useEffect, useRef } from 'react';
+import { useCoAgent } from '@copilotkit/react-core';
+import { useCopilotChatHeadless_c } from '@copilotkit/react-core';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ArrowRight, Loader2, Mic, Settings } from 'lucide-react';
+import type { EventType } from '@/types/kira';
 
 // 🔥 Define Agent State type - must match backend KiraAgentState
 type AgentState = {
@@ -13,7 +13,7 @@ type AgentState = {
     id: string;
     title: string;
     start: string; // ISO 8601 string
-    end: string;   // ISO 8601 string
+    end: string; // ISO 8601 string
     type: EventType;
     description?: string;
   }>;
@@ -21,7 +21,7 @@ type AgentState = {
     id: string;
     title: string;
     tag: EventType;
-    status: "todo" | "done";
+    status: 'todo' | 'done';
     created_at: string; // ISO 8601 string
   }>;
   working_hours: {
@@ -39,7 +39,7 @@ interface AgentChatProps {
 export const AgentChat: React.FC<AgentChatProps> = ({
   onOpenSettings,
   focusTrigger = 0,
-  className = "",
+  className = '',
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -47,19 +47,19 @@ export const AgentChat: React.FC<AgentChatProps> = ({
   // 🔥 Use useCoAgent to sync state with backend
   // This replaces useSchedule and useCopilotReadable
   const { state } = useCoAgent<AgentState>({
-    name: "kira_calendar_agent",
+    name: 'kira_calendar_agent',
     initialState: {
       events: [],
       tasks: [],
-      working_hours: { start: 6, end: 22 }
-    }
+      working_hours: { start: 6, end: 22 },
+    },
   });
 
   // Derive UI data from shared state
-  const todoCount = state.tasks.filter(t => t.status === "todo").length;
+  const todoCount = (state.tasks || []).filter((t) => t.status === 'todo').length;
 
   // Input state
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState('');
 
   // 🔥 Note: useCopilotReadable is NO LONGER NEEDED
   // useCoAgent automatically shares state with the agent!
@@ -81,7 +81,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
   // Auto-scroll
   useEffect(() => {
     if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages]);
 
@@ -109,7 +109,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
             <div className="max-w-[90%] space-y-3">
               <div className="text-[15px] leading-relaxed text-black/70 dark:text-white/70">
                 <p>
-                  Good morning, Morris.{" "}
+                  Good morning, Morris.{' '}
                   <span className="text-purple-600/70 dark:text-purple-400/70">Ready to flow?</span>
                 </p>
                 <p className="mt-2 text-black/50 dark:text-white/50">
@@ -118,14 +118,14 @@ export const AgentChat: React.FC<AgentChatProps> = ({
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
-                  onClick={() => setInput("Review my tasks")}
+                  onClick={() => setInput('Review my tasks')}
                   className="group flex items-center gap-1.5 rounded-lg bg-purple-500/5 px-3 py-1.5 text-xs font-medium text-purple-700/70 transition-all hover:bg-purple-500/10 dark:bg-purple-400/5 dark:text-purple-300/70 dark:hover:bg-purple-400/10"
                 >
                   <span>Review Tasks</span>
                   <ArrowRight className="h-3 w-3 opacity-100 transition-opacity" />
                 </button>
                 <button
-                  onClick={() => setInput("Start focus mode")}
+                  onClick={() => setInput('Start focus mode')}
                   className="group flex items-center gap-1.5 rounded-lg bg-black/5 px-3 py-1.5 text-xs font-medium text-black/60 transition-all hover:bg-black/10 dark:bg-white/5 dark:text-white/60 dark:hover:bg-white/10"
                 >
                   <span>Start Focus Mode</span>
@@ -137,14 +137,14 @@ export const AgentChat: React.FC<AgentChatProps> = ({
         )}
 
         {/* Messages */}
-        {messages.map(m => (
+        {messages.map((m) => (
           <motion.div
             key={m.id}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+            className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
           >
-            {m.role === "user" ? (
+            {m.role === 'user' ? (
               <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-500/30 px-5 py-3 text-[15px] leading-relaxed text-black/90 backdrop-blur-md dark:bg-blue-400/20 dark:text-white/90">
                 {m.content}
               </div>
@@ -174,15 +174,15 @@ export const AgentChat: React.FC<AgentChatProps> = ({
       {/* Input Area */}
       <div className="relative z-10 p-4 lg:p-6">
         <form
-          onSubmit={async e => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (input.trim() && !isLoading) {
               await sendMessage({
                 id: Date.now().toString(),
-                role: "user",
+                role: 'user',
                 content: input,
               });
-              setInput("");
+              setInput('');
             }
           }}
           className="relative flex items-center overflow-hidden rounded-2xl border border-black/5 bg-white/40 p-1 backdrop-blur-xl transition-all duration-300 focus-within:border-purple-500/20 focus-within:bg-white/60 dark:border-white/5 dark:bg-black/20 dark:focus-within:border-purple-400/20 dark:focus-within:bg-black/30"
@@ -190,7 +190,7 @@ export const AgentChat: React.FC<AgentChatProps> = ({
           <input
             ref={inputRef}
             value={input}
-            onChange={e => setInput(e.target.value)}
+            onChange={(e) => setInput(e.target.value)}
             placeholder="Ask Kira..."
             className="flex-1 bg-transparent px-4 py-3 text-[15px] text-black/80 placeholder-black/30 transition-colors duration-300 outline-none dark:text-white/80 dark:placeholder-white/30"
           />

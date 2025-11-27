@@ -4,14 +4,21 @@ Integrates LangGraph agent with CopilotKit
 """
 
 import os
+import warnings
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from copilotkit import LangGraphAGUIAgent
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 from dotenv import load_dotenv
-from langgraph.store.memory import InMemoryStore
+from langgraph.store.sqlite import AsyncSqliteStore
 from agent import workflow, get_checkpointer
+from pydantic.warnings import UnsupportedFieldAttributeWarning
+
+# CopilotKit's ag-ui models rely on camelCase aliases which trigger noisy
+# UnsupportedFieldAttributeWarning messages on pydantic>=2.10. These warnings
+# are safe to ignore until the upstream library is updated.
+warnings.filterwarnings("ignore", category=UnsupportedFieldAttributeWarning)
 
 # Load environment variables
 load_dotenv()
@@ -39,10 +46,32 @@ async def lifespan(app: FastAPI):
     print("✓ Checkpointer initialized")
 
     # 🔥 Initialize Store for persistent data (events, tasks)
-    # InMemoryStore is sufficient for single-user app
-    # Can be upgraded to persistent store (PostgreSQL) later if needed
-    store = InMemoryStore()
-    print("✓ Store initialized (InMemoryStore)")
+    # AsyncSqliteStore provides data persistence across restarts
+    environment = os.getenv("ENVIRONMENT", "dev")
+
+    if environment == "prod":
+        # Production: Check Turso configuration
+        turso_url = os.getenv("TURSO_DATABASE_URL")
+        if not turso_url:
+            raise RuntimeError(
+                "TURSO_DATABASE_URL is required in production. "
+                "Please set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN environment variables."
+            )
+        # TODO: Upgrade to PostgresStore for Turso support
+        # from langgraph.store.postgres import AsyncPostgresStore
+        # store = AsyncPostgresStore(connection_string=turso_url)
+
+        # Currently using SQLiteStore in production
+        os.makedirs("data", exist_ok=True)
+        store_cm = AsyncSqliteStore.from_conn_string("data/store.db")
+        store = await store_cm.__aenter__()
+        print("⚠ Warning: Using AsyncSqliteStore in production. Upgrade to PostgresStore for Turso support.")
+    else:
+        # Development: SQLite Store
+        os.makedirs("data", exist_ok=True)
+        store_cm = AsyncSqliteStore.from_conn_string("data/store.db")
+        store = await store_cm.__aenter__()
+        print(f"✓ Store initialized (AsyncSqliteStore at data/store.db)")
 
     # Compile graph with checkpointer and store
     graph = workflow.compile(

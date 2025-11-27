@@ -1,5 +1,5 @@
-import { SignedIn, SignedOut, SignInButton } from "@clerk/nextjs";
-import { KiraApp } from "@/components/kira/KiraApp";
+import { SignedIn, SignedOut, SignInButton } from '@clerk/nextjs';
+import { KiraApp } from '@/components/kira/KiraApp';
 
 export default function Home() {
   return (

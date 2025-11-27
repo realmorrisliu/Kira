@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Clock, Inbox, CheckCircle2, Plus, X } from "lucide-react";
-import { useCoAgent } from "@copilotkit/react-core";
-import type { Task, CalendarEvent, EventType } from "@/types/kira";
-import { getTaskColor } from "@/utils/kiraStyles";
-import { CalendarEventCard } from "./CalendarEventCard";
-import { EventDetails } from "./EventDetails";
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Clock, Inbox, CheckCircle2, Plus, X } from 'lucide-react';
+import { useCoAgent } from '@copilotkit/react-core';
+import type { Task, CalendarEvent, EventType } from '@/types/kira';
+import { getTaskColor } from '@/utils/kiraStyles';
+import { CalendarEventCard } from './CalendarEventCard';
+import { EventDetails } from './EventDetails';
 
 // 🔥 Define Agent State type - must match backend KiraAgentState
 type AgentState = {
@@ -15,7 +15,7 @@ type AgentState = {
     id: string;
     title: string;
     start: string; // ISO 8601 string
-    end: string;   // ISO 8601 string
+    end: string; // ISO 8601 string
     type: EventType;
     description?: string;
   }>;
@@ -23,7 +23,7 @@ type AgentState = {
     id: string;
     title: string;
     tag: EventType;
-    status: "todo" | "done";
+    status: 'todo' | 'done';
     created_at: string; // ISO 8601 string
   }>;
   working_hours: {
@@ -36,55 +36,59 @@ interface CalendarGridProps {
   isInboxOpen?: boolean;
   onToggleInbox?: () => void;
   jumpToTodayTrigger?: number;
+  draftEvent?: CalendarEvent | null;
 }
 
-export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger = 0 }) => {
+export const CalendarGrid: React.FC<CalendarGridProps> = ({
+  jumpToTodayTrigger = 0,
+  draftEvent,
+}) => {
   // 🔥 Use useCoAgent to sync state with backend
   const { state, setState } = useCoAgent<AgentState>({
-    name: "kira_calendar_agent",
+    name: 'kira_calendar_agent',
     initialState: {
       events: [],
       tasks: [],
-      working_hours: { start: 6, end: 22 }
-    }
+      working_hours: { start: 6, end: 22 },
+    },
   });
 
   // Convert ISO strings to Date objects for local display
-  const events: CalendarEvent[] = state.events.map(e => ({
+  const events: CalendarEvent[] = (state.events || []).map((e) => ({
     ...e,
     start: new Date(e.start),
-    end: new Date(e.end)
+    end: new Date(e.end),
   }));
 
-  const tasks: Task[] = state.tasks.map(t => ({
+  const tasks: Task[] = (state.tasks || []).map((t) => ({
     ...t,
-    createdAt: new Date(t.created_at)
+    createdAt: new Date(t.created_at),
   }));
 
   const preferences = {
-    workingHours: state.working_hours
+    workingHours: state.working_hours || { start: 6, end: 22 },
   };
 
   // 🔥 Helper functions to update shared state
   const toggleTaskStatus = (id: string) => {
-    const taskIndex = state.tasks.findIndex(t => t.id === id);
+    const taskIndex = state.tasks.findIndex((t) => t.id === id);
     if (taskIndex === -1) return;
 
     const task = state.tasks[taskIndex];
-    const newStatus = task.status === "done" ? "todo" : "done";
+    const newStatus = task.status === 'done' ? 'todo' : 'done';
 
     setState({
       ...state,
       tasks: [
         ...state.tasks.slice(0, taskIndex),
         { ...task, status: newStatus },
-        ...state.tasks.slice(taskIndex + 1)
-      ]
+        ...state.tasks.slice(taskIndex + 1),
+      ],
     });
   };
 
   const updateEvent = (updatedEvent: CalendarEvent) => {
-    const eventIndex = state.events.findIndex(e => e.id === updatedEvent.id);
+    const eventIndex = state.events.findIndex((e) => e.id === updatedEvent.id);
     if (eventIndex === -1) return;
 
     setState({
@@ -97,32 +101,32 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
           start: updatedEvent.start.toISOString(),
           end: updatedEvent.end.toISOString(),
           type: updatedEvent.type,
-          description: updatedEvent.description
+          description: updatedEvent.description,
         },
-        ...state.events.slice(eventIndex + 1)
-      ]
+        ...state.events.slice(eventIndex + 1),
+      ],
     });
   };
 
   const deleteEvent = (id: string) => {
     setState({
       ...state,
-      events: state.events.filter(e => e.id !== id)
+      events: state.events.filter((e) => e.id !== id),
     });
   };
 
-  const addTask = (task: Omit<Task, "id" | "status" | "createdAt">) => {
+  const addTask = (task: Omit<Task, 'id' | 'status' | 'createdAt'>) => {
     const newTask = {
       id: `task_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       title: task.title,
       tag: task.tag,
-      status: "todo" as const,
-      created_at: new Date().toISOString()
+      status: 'todo' as const,
+      created_at: new Date().toISOString(),
     };
 
     setState({
       ...state,
-      tasks: [...state.tasks, newTask]
+      tasks: [...state.tasks, newTask],
     });
   };
 
@@ -131,10 +135,10 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [showMobileInbox, setShowMobileInbox] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [_isSettingsOpen, _setIsSettingsOpen] = useState(false);
+  // const [_isSettingsOpen, _setIsSettingsOpen] = useState(false);
 
   const addTaskInputRef = useRef<HTMLInputElement>(null);
-  const selectedEvent = events.find(e => e.id === selectedEventId) || null;
+  const selectedEvent = events.find((e) => e.id === selectedEventId) || null;
 
   // Update Current Time
   useEffect(() => {
@@ -163,30 +167,30 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
     const tomorrow = new Date(today);
     tomorrow.setDate(today.getDate() + 1);
 
-    if (isSameDay(date, today)) return "Today";
-    if (isSameDay(date, yesterday)) return "Yesterday";
-    if (isSameDay(date, tomorrow)) return "Tomorrow";
-    return date.toLocaleDateString("en-US", { weekday: "long" });
+    if (isSameDay(date, today)) return 'Today';
+    if (isSameDay(date, yesterday)) return 'Yesterday';
+    if (isSameDay(date, tomorrow)) return 'Tomorrow';
+    return date.toLocaleDateString('en-US', { weekday: 'long' });
   };
 
   // Navigation (defined before useEffect that uses them)
   const navigateDay = (offset: number) => {
-    setViewDate(prev => {
+    setViewDate((prev) => {
       const newDate = new Date(prev);
       newDate.setDate(newDate.getDate() + offset);
       return newDate;
     });
   };
 
-  const setDayTo = (target: "yesterday" | "today" | "tomorrow") => {
+  const setDayTo = (target: 'yesterday' | 'today' | 'tomorrow') => {
     const today = new Date();
-    if (target === "today") setViewDate(today);
-    if (target === "yesterday") {
+    if (target === 'today') setViewDate(today);
+    if (target === 'yesterday') {
       const d = new Date(today);
       d.setDate(today.getDate() - 1);
       setViewDate(d);
     }
-    if (target === "tomorrow") {
+    if (target === 'tomorrow') {
       const d = new Date(today);
       d.setDate(today.getDate() + 1);
       setViewDate(d);
@@ -196,11 +200,11 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
   // Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "i") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'i') {
         e.preventDefault();
         // On mobile, toggle inbox. On desktop, focus input.
         if (window.innerWidth < 768) {
-          setShowMobileInbox(prev => !prev);
+          setShowMobileInbox((prev) => !prev);
         } else {
           addTaskInputRef.current?.focus();
         }
@@ -210,29 +214,29 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
       switch (e.key.toLowerCase()) {
-        case "[":
+        case '[':
           navigateDay(-1);
           break;
-        case "]":
+        case ']':
           navigateDay(1);
           break;
-        case "t":
-          setDayTo("today");
+        case 't':
+          setDayTo('today');
           break;
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
     // navigateDay and setDayTo are stable functions, no need to include in deps
   }, []);
 
   // Filter Data for View
-  const dayEvents = events.filter(e => isSameDay(e.start, viewDate));
+  const dayEvents = events.filter((e) => isSameDay(e.start, viewDate));
 
   // 🔥 Simplified: dayPool feature removed for now (can be added later with scheduled_date field)
   const dayTasks: Task[] = []; // TODO: Implement scheduled tasks feature later
-  const inboxTasks = tasks.filter(t => t.status === "todo");
+  const inboxTasks = tasks.filter((t) => t.status === 'todo');
 
   // Time Slots (Dynamic based on preferences)
   const startHour = preferences?.workingHours?.start ?? 6;
@@ -264,36 +268,36 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
           <div className="flex items-center gap-3 md:gap-4">
             <div className="flex rounded-full bg-black/5 p-1 dark:bg-white/10">
               <button
-                onClick={() => setDayTo("yesterday")}
-                className={`relative flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all md:px-4 ${getRelativeDayName(viewDate) === "Yesterday" ? "bg-white text-black shadow-sm dark:bg-white/20 dark:text-white" : "text-black/40 hover:text-black/60 dark:text-white/40 dark:hover:text-white/60"}`}
+                onClick={() => setDayTo('yesterday')}
+                className={`relative flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all md:px-4 ${getRelativeDayName(viewDate) === 'Yesterday' ? 'bg-white text-black shadow-sm dark:bg-white/20 dark:text-white' : 'text-black/40 hover:text-black/60 dark:text-white/40 dark:hover:text-white/60'}`}
               >
                 <span className="hidden md:inline">Yesterday</span>
                 <span className="md:hidden">Yest</span>
-                {getRelativeDayName(viewDate) === "Yesterday" && (
+                {getRelativeDayName(viewDate) === 'Yesterday' && (
                   <span className="hidden opacity-50 sm:inline">[</span>
                 )}
               </button>
               <button
-                onClick={() => setDayTo("today")}
-                className={`relative flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all md:px-4 ${getRelativeDayName(viewDate) === "Today" ? "bg-white text-black shadow-sm dark:bg-white/20 dark:text-white" : "text-black/40 hover:text-black/60 dark:text-white/40 dark:hover:text-white/60"}`}
+                onClick={() => setDayTo('today')}
+                className={`relative flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all md:px-4 ${getRelativeDayName(viewDate) === 'Today' ? 'bg-white text-black shadow-sm dark:bg-white/20 dark:text-white' : 'text-black/40 hover:text-black/60 dark:text-white/40 dark:hover:text-white/60'}`}
               >
                 Today
                 <span className="hidden opacity-50 sm:inline">T</span>
               </button>
               <button
-                onClick={() => setDayTo("tomorrow")}
-                className={`relative flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all md:px-4 ${getRelativeDayName(viewDate) === "Tomorrow" ? "bg-white text-black shadow-sm dark:bg-white/20 dark:text-white" : "text-black/40 hover:text-black/60 dark:text-white/40 dark:hover:text-white/60"}`}
+                onClick={() => setDayTo('tomorrow')}
+                className={`relative flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all md:px-4 ${getRelativeDayName(viewDate) === 'Tomorrow' ? 'bg-white text-black shadow-sm dark:bg-white/20 dark:text-white' : 'text-black/40 hover:text-black/60 dark:text-white/40 dark:hover:text-white/60'}`}
               >
                 <span className="hidden md:inline">Tomorrow</span>
                 <span className="md:hidden">Tom</span>
-                {getRelativeDayName(viewDate) === "Tomorrow" && (
+                {getRelativeDayName(viewDate) === 'Tomorrow' && (
                   <span className="hidden opacity-50 sm:inline">]</span>
                 )}
               </button>
             </div>
             <div className="hidden h-4 w-px bg-black/10 md:block dark:bg-white/10" />
             <div className="hidden text-sm font-semibold text-black/80 md:block dark:text-white/80">
-              {viewDate.toLocaleDateString("en-US", { month: "long", day: "numeric" })}
+              {viewDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}
             </div>
           </div>
 
@@ -310,9 +314,9 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
 
           {/* Summary / Insight (Desktop) */}
           <div className="hidden text-xs text-black/40 md:block dark:text-white/40">
-            {getRelativeDayName(viewDate) === "Today" && "Focus on what matters now."}
-            {getRelativeDayName(viewDate) === "Yesterday" && "Reviewing past achievements."}
-            {getRelativeDayName(viewDate) === "Tomorrow" && "Planning ahead."}
+            {getRelativeDayName(viewDate) === 'Today' && 'Focus on what matters now.'}
+            {getRelativeDayName(viewDate) === 'Yesterday' && 'Reviewing past achievements.'}
+            {getRelativeDayName(viewDate) === 'Tomorrow' && 'Planning ahead.'}
           </div>
         </div>
 
@@ -333,18 +337,18 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
                     <p className="mt-1">Drag from Inbox to focus.</p>
                   </div>
                 ) : (
-                  dayTasks.map(task => (
+                  dayTasks.map((task) => (
                     <motion.div
                       key={task.id}
                       layoutId={task.id}
                       onClick={() => toggleTaskStatus(task.id)}
-                      className={`group flex cursor-pointer items-center gap-3 rounded-xl border border-black/5 bg-white p-3 shadow-sm transition-all hover:border-black/10 hover:shadow-md dark:border-white/5 dark:bg-white/5 dark:hover:border-white/10 ${task.status === "done" ? "opacity-50" : ""}`}
+                      className={`group flex cursor-pointer items-center gap-3 rounded-xl border border-black/5 bg-white p-3 shadow-sm transition-all hover:border-black/10 hover:shadow-md dark:border-white/5 dark:bg-white/5 dark:hover:border-white/10 ${task.status === 'done' ? 'opacity-50' : ''}`}
                     >
                       <div
                         className={`h-2 w-2 rounded-full ring-2 ring-transparent transition-all group-hover:ring-black/5 dark:group-hover:ring-white/10 ${getTaskColor(task.tag)}`}
                       />
                       <span
-                        className={`flex-1 text-sm font-medium ${task.status === "done" ? "text-black/40 line-through dark:text-white/40" : "text-black/80 dark:text-white/80"}`}
+                        className={`flex-1 text-sm font-medium ${task.status === 'done' ? 'text-black/40 line-through dark:text-white/40' : 'text-black/80 dark:text-white/80'}`}
                       >
                         {task.title}
                       </span>
@@ -366,10 +370,10 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
                 <div className="absolute top-4 bottom-4 left-16 w-px bg-black/5 dark:bg-white/5" />
 
                 <div className="relative min-h-[800px]">
-                  {" "}
+                  {' '}
                   {/* 17 hours * 60px approx */}
-                  {timeSlots.map((hour, _i) => (
-                    <div key={hour} className="flex items-start" style={{ height: "60px" }}>
+                  {timeSlots.map((hour) => (
+                    <div key={hour} className="flex items-start" style={{ height: '60px' }}>
                       <div className="w-12 text-right text-xs font-medium text-black/30 dark:text-white/30">
                         {hour}:00
                       </div>
@@ -387,7 +391,7 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
                     </div>
                   )}
                   {/* Events Layer */}
-                  {dayEvents.map(event => {
+                  {dayEvents.map((event) => {
                     const startHour = event.start.getHours();
                     const startMin = event.start.getMinutes();
                     const durationMin = (event.end.getTime() - event.start.getTime()) / 60000;
@@ -408,6 +412,23 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
                       />
                     );
                   })}
+                  {/* Ghost Event (Draft) */}
+                  {draftEvent && isSameDay(draftEvent.start, viewDate) && (
+                    <div className="pointer-events-none opacity-60 grayscale">
+                      <CalendarEventCard
+                        event={draftEvent}
+                        onClick={() => {}}
+                        topOffset={
+                          (draftEvent.start.getHours() - (preferences?.workingHours?.start ?? 6)) *
+                            60 +
+                          draftEvent.start.getMinutes()
+                        }
+                        height={(draftEvent.end.getTime() - draftEvent.start.getTime()) / 60000}
+                        left="4rem"
+                        width="calc(100% - 5rem)"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -439,10 +460,10 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
               className="absolute inset-0 z-40 bg-black/20 backdrop-blur-sm md:hidden dark:bg-black/50"
             />
             <motion.div
-              initial={{ x: "100%" }}
+              initial={{ x: '100%' }}
               animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 300 }}
               className="absolute top-0 right-0 bottom-0 z-50 w-80 bg-white shadow-2xl md:hidden dark:bg-[#1a1a1a]"
             >
               <div className="flex h-full flex-col">
@@ -482,7 +503,7 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({ jumpToTodayTrigger =
 const InboxContent: React.FC<{
   tasks: Task[];
   toggleTaskStatus: (id: string) => void;
-  addTask: (task: Omit<Task, "id" | "status" | "createdAt">) => void;
+  addTask: (task: Omit<Task, 'id' | 'status' | 'createdAt'>) => void;
   inputRef: React.RefObject<HTMLInputElement | null> | null;
 }> = ({ tasks, toggleTaskStatus, addTask, inputRef }) => (
   <>
@@ -506,15 +527,15 @@ const InboxContent: React.FC<{
 
     <div className="flex-1 overflow-y-auto p-3">
       <div className="space-y-2">
-        {tasks.map(task => (
+        {tasks.map((task) => (
           <div
             key={task.id}
             role="button"
             tabIndex={0}
             className="group flex cursor-pointer items-center gap-2 rounded-lg border border-transparent bg-white/40 p-2 text-xs transition-all hover:border-black/5 hover:bg-white/60 hover:shadow-sm dark:bg-white/5 dark:hover:bg-white/10"
             onClick={() => toggleTaskStatus(task.id)}
-            onKeyDown={e => {
-              if (e.key === "Enter" || e.key === " ") {
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 toggleTaskStatus(task.id);
               }
@@ -533,10 +554,10 @@ const InboxContent: React.FC<{
             type="text"
             placeholder="Add task..."
             className="w-full rounded-lg bg-black/5 py-2 pr-3 pl-8 text-xs outline-none placeholder:text-black/30 focus:bg-black/10 focus:ring-1 focus:ring-black/10 dark:bg-white/5 dark:placeholder:text-white/30 dark:focus:bg-white/10 dark:focus:ring-white/10"
-            onKeyDown={e => {
-              if (e.key === "Enter") {
-                addTask({ title: e.currentTarget.value, tag: "work" });
-                e.currentTarget.value = "";
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                addTask({ title: e.currentTarget.value, tag: 'work' });
+                e.currentTarget.value = '';
               }
             }}
           />

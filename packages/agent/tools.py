@@ -5,9 +5,19 @@ Kira Calendar Agent - Backend Tools
 
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field, field_validator
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import List, Literal
-import pytz
+
+
+# 🔥 Unified timezone utilities
+def parse_iso_datetime(iso_string: str) -> datetime:
+    """统一的 ISO 8601 解析（带时区）"""
+    return datetime.fromisoformat(iso_string.replace('Z', '+00:00'))
+
+
+def get_current_utc_time() -> datetime:
+    """获取当前 UTC 时间"""
+    return datetime.now(timezone.utc)
 
 
 # 🔥 Tool Input Schemas (Pydantic models for validation)
@@ -187,7 +197,7 @@ def add_task(title: str, tag: str = "work") -> dict:
     input_data = AddTaskInput(title=title, tag=tag)
 
     # 生成任务 ID 和时间戳
-    now = datetime.now(pytz.UTC)
+    now = get_current_utc_time()
     task_id = f"task_{int(now.timestamp() * 1000)}"
 
     return {
@@ -233,7 +243,7 @@ def suggest_meeting_times(
         }
     """
     # 解析目标日期
-    target_date = datetime.fromisoformat(preferred_date.replace('Z', '+00:00')).date()
+    target_date = parse_iso_datetime(preferred_date).date()
 
     # 过滤出目标日期的事件
     day_events = []
@@ -251,10 +261,10 @@ def suggest_meeting_times(
 
     # 构建时间范围（工作时间内）
     work_start = datetime.combine(target_date, datetime.min.time()).replace(
-        hour=working_hours_start, tzinfo=pytz.UTC
+        hour=working_hours_start, tzinfo=timezone.utc
     )
     work_end = datetime.combine(target_date, datetime.min.time()).replace(
-        hour=working_hours_end, tzinfo=pytz.UTC
+        hour=working_hours_end, tzinfo=timezone.utc
     )
 
     # 寻找空闲时段
@@ -294,13 +304,9 @@ def suggest_meeting_times(
         # 加15分钟缓冲
         suggested_start = slot['start']
         if slot['start'] != work_start:  # 如果不是工作日开始，加缓冲
-            suggested_start = slot['start'] + pytz.UTC.localize(
-                datetime.min
-            ).replace(minute=15) - pytz.UTC.localize(datetime.min)
+            suggested_start = slot['start'] + timedelta(minutes=15)
 
-        suggested_end = suggested_start + pytz.UTC.localize(
-            datetime.min
-        ).replace(minute=duration_minutes) - pytz.UTC.localize(datetime.min)
+        suggested_end = suggested_start + timedelta(minutes=duration_minutes)
 
         # 确保不超过空闲时段结束时间
         if suggested_end <= slot['end']:
@@ -391,8 +397,8 @@ def analyze_schedule_health(events: List[dict], tasks: List[dict]) -> dict:
         score -= 10
 
     # 2. 检查事件密度（未来7天）
-    now = datetime.now(pytz.UTC)
-    week_later = now + pytz.UTC.localize(datetime.min).replace(day=7) - pytz.UTC.localize(datetime.min)
+    now = get_current_utc_time()
+    week_later = now + timedelta(days=7)
 
     # 按日期分组事件
     daily_events = {}
