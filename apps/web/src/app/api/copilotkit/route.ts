@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
 }
 
 // CORS Preflight（如果需要跨域）
-export async function OPTIONS(req: NextRequest) {
+export async function OPTIONS() {
   return new Response(null, {
     status: 204,
     headers: {

@@ -1,230 +1,292 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useCoAgent } from '@copilotkit/react-core';
-import { useCopilotChatHeadless_c } from '@copilotkit/react-core';
+import { X, CornerDownLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowRight, Loader2, Mic, Settings } from 'lucide-react';
-import type { EventType } from '@/types/kira';
-
-// 🔥 Define Agent State type - must match backend KiraAgentState
-type AgentState = {
-  events: Array<{
-    id: string;
-    title: string;
-    start: string; // ISO 8601 string
-    end: string; // ISO 8601 string
-    type: EventType;
-    description?: string;
-  }>;
-  tasks: Array<{
-    id: string;
-    title: string;
-    tag: EventType;
-    status: 'todo' | 'done';
-    created_at: string; // ISO 8601 string
-  }>;
-  working_hours: {
-    start: number;
-    end: number;
-  };
-};
+import { useCopilotChatHeadless_c } from '@copilotkit/react-core';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 interface AgentChatProps {
-  onOpenSettings: () => void;
-  focusTrigger?: number;
-  className?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCommand?: (command: string) => void;
+  onInputChange?: (value: string) => void;
 }
 
 export const AgentChat: React.FC<AgentChatProps> = ({
-  onOpenSettings,
-  focusTrigger = 0,
-  className = '',
+  open,
+  onOpenChange,
+  onCommand,
+  onInputChange,
 }) => {
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [inputValue, setInputValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // 🔥 Use useCoAgent to sync state with backend
-  // This replaces useSchedule and useCopilotReadable
-  const { state } = useCoAgent<AgentState>({
-    name: 'kira_calendar_agent',
-    initialState: {
-      events: [],
-      tasks: [],
-      working_hours: { start: 6, end: 22 },
-    },
-  });
+  // CopilotKit Chat Hook (Headless) - 使用新 API
+  const { messages, sendMessage } = useCopilotChatHeadless_c();
 
-  // Derive UI data from shared state
-  const todoCount = (state.tasks || []).filter((t) => t.status === 'todo').length;
-
-  // Input state
-  const [input, setInput] = useState('');
-
-  // 🔥 Note: useCopilotReadable is NO LONGER NEEDED
-  // useCoAgent automatically shares state with the agent!
-
-  // 🔥 Note: useCopilotAction for addTask and addEvent are NO LONGER NEEDED
-  // The agent now directly updates the shared state
-  // Tools are handled entirely in the backend (agent.py)
-
-  // CopilotKit chat hook - for headless UI
-  const { messages, sendMessage, isLoading } = useCopilotChatHeadless_c();
-
-  // Focus Input on Trigger
+  // Handle Esc to collapse
   useEffect(() => {
-    if (focusTrigger > 0 && inputRef.current) {
-      inputRef.current.focus();
-    }
-  }, [focusTrigger]);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && open) {
+        e.preventDefault();
+        e.stopPropagation();
+        onOpenChange(false);
+      }
+    };
 
-  // Auto-scroll
+    window.addEventListener('keydown', handleEsc, { capture: true });
+    return () => window.removeEventListener('keydown', handleEsc, { capture: true });
+  }, [open, onOpenChange]);
+
+  // Blur input when closed
   useEffect(() => {
-    if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (!open) {
+      inputRef.current?.blur();
+    } else {
+      inputRef.current?.focus();
     }
-  }, [messages]);
+  }, [open]);
+
+  // Scroll to bottom of messages
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, open]);
+
+  const handleSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!inputValue.trim()) return;
+
+    // Send message to agent (using new API)
+    sendMessage({
+      id: Date.now().toString(),
+      role: 'user',
+      content: inputValue,
+    });
+
+    // Trigger command action (optional)
+    onCommand?.(inputValue);
+
+    // Clear input
+    setInputValue('');
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
 
   return (
-    <div className={`relative flex h-full w-full flex-col overflow-hidden ${className}`}>
-      {/* Header */}
-      <div className="flex shrink-0 items-center justify-end px-4 py-6">
-        <button
-          onClick={onOpenSettings}
-          className="flex h-10 w-10 items-center justify-center rounded-full text-black/40 transition-colors hover:bg-black/5 hover:text-black/80 dark:text-white/40 dark:hover:bg-white/10 dark:hover:text-white/80"
-        >
-          <Settings className="h-5 w-5" />
-        </button>
-      </div>
-
-      {/* Chat History */}
-      <div className="scrollbar-hide relative z-10 flex-1 space-y-6 overflow-y-auto px-6 pt-6 pb-6">
-        {/* Empty State / Greeting */}
-        {messages.length === 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex justify-start"
-          >
-            <div className="max-w-[90%] space-y-3">
-              <div className="text-[15px] leading-relaxed text-black/70 dark:text-white/70">
-                <p>
-                  Good morning, Morris.{' '}
-                  <span className="text-purple-600/70 dark:text-purple-400/70">Ready to flow?</span>
-                </p>
-                <p className="mt-2 text-black/50 dark:text-white/50">
-                  You have {todoCount} items in your inbox.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
+    <div className="fixed bottom-6 left-1/2 z-[9999] -translate-x-1/2">
+      <motion.div
+        layout
+        initial={false}
+        animate={{
+          width: open ? 600 : 300,
+          height: open ? 400 : 48,
+          borderRadius: open ? 24 : 24,
+        }}
+        transition={{
+          type: 'spring',
+          damping: 25,
+          stiffness: 300,
+          mass: 0.8,
+        }}
+        className="relative flex flex-col overflow-hidden bg-white shadow-2xl ring-1 ring-black/5 backdrop-blur-xl dark:bg-[#1a1a1a] dark:ring-white/10"
+        style={{ borderRadius: 24 }}
+      >
+        {/* Expanded Content: Chat History */}
+        <AnimatePresence mode="wait">
+          {open && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="flex flex-1 flex-col overflow-hidden"
+            >
+              {/* Header - Minimal, just close button */}
+              <div className="flex items-center justify-end px-4 py-3">
                 <button
-                  onClick={() => setInput('Review my tasks')}
-                  className="group flex items-center gap-1.5 rounded-lg bg-purple-500/5 px-3 py-1.5 text-xs font-medium text-purple-700/70 transition-all hover:bg-purple-500/10 dark:bg-purple-400/5 dark:text-purple-300/70 dark:hover:bg-purple-400/10"
+                  onClick={() => onOpenChange(false)}
+                  className="rounded-full p-1 opacity-50 transition-opacity hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
                 >
-                  <span>Review Tasks</span>
-                  <ArrowRight className="h-3 w-3 opacity-100 transition-opacity" />
-                </button>
-                <button
-                  onClick={() => setInput('Start focus mode')}
-                  className="group flex items-center gap-1.5 rounded-lg bg-black/5 px-3 py-1.5 text-xs font-medium text-black/60 transition-all hover:bg-black/10 dark:bg-white/5 dark:text-white/60 dark:hover:bg-white/10"
-                >
-                  <span>Start Focus Mode</span>
-                  <ArrowRight className="h-3 w-3 opacity-100 transition-opacity" />
+                  <X className="h-4 w-4 text-black dark:text-white" />
                 </button>
               </div>
-            </div>
-          </motion.div>
-        )}
 
-        {/* Messages */}
-        {messages.map((m) => (
-          <motion.div
-            key={m.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
-          >
-            {m.role === 'user' ? (
-              <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-500/30 px-5 py-3 text-[15px] leading-relaxed text-black/90 backdrop-blur-md dark:bg-blue-400/20 dark:text-white/90">
-                {m.content}
+              {/* Messages */}
+              <div className="flex-1 overflow-y-auto p-4 pt-0">
+                {messages.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center text-center text-black/30 dark:text-white/30">
+                    <p className="text-sm font-medium">How can I help you?</p>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {messages.map((m, idx) => {
+                      const isUser = m.role === 'user';
+                      const content = m.content || '';
+
+                      return (
+                        <div
+                          key={m.id || idx}
+                          className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
+                        >
+                          <div
+                            className={`max-w-[85%] rounded-2xl px-5 py-3 text-sm leading-relaxed ${
+                              isUser
+                                ? 'bg-black text-white dark:bg-white dark:text-black'
+                                : 'bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-200'
+                            }`}
+                          >
+                            {isUser ? (
+                              <div>{content}</div>
+                            ) : (
+                              <ReactMarkdown
+                                remarkPlugins={[remarkGfm]}
+                                components={{
+                                  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+                                  ul: ({ children }) => (
+                                    <ul className="mb-2 list-disc pl-4 last:mb-0">{children}</ul>
+                                  ),
+                                  ol: ({ children }) => (
+                                    <ol className="mb-2 list-decimal pl-4 last:mb-0">{children}</ol>
+                                  ),
+                                  li: ({ children }) => (
+                                    <li className="mb-1 last:mb-0">{children}</li>
+                                  ),
+                                  h1: ({ children }) => (
+                                    <h1 className="mb-2 text-lg font-bold">{children}</h1>
+                                  ),
+                                  h2: ({ children }) => (
+                                    <h2 className="mb-2 text-base font-bold">{children}</h2>
+                                  ),
+                                  h3: ({ children }) => (
+                                    <h3 className="mb-1 text-sm font-bold">{children}</h3>
+                                  ),
+                                  code: ({
+                                    className,
+                                    children,
+                                    ...props
+                                  }: React.ComponentPropsWithoutRef<'code'>) => {
+                                    const match = /language-(\w+)/.exec(className || '');
+                                    const isInline = !match && !String(children).includes('\n');
+                                    return isInline ? (
+                                      <code
+                                        className="rounded bg-black/5 px-1 py-0.5 font-mono text-xs dark:bg-white/10"
+                                        {...props}
+                                      >
+                                        {children}
+                                      </code>
+                                    ) : (
+                                      <div className="my-2 overflow-hidden rounded-lg bg-black/5 dark:bg-white/5">
+                                        <div className="flex items-center justify-between bg-black/5 px-3 py-1.5 text-xs text-black/50 dark:bg-white/5 dark:text-white/50">
+                                          <span>{match?.[1] || 'text'}</span>
+                                        </div>
+                                        <div className="overflow-x-auto p-3">
+                                          <code className="font-mono text-xs" {...props}>
+                                            {children}
+                                          </code>
+                                        </div>
+                                      </div>
+                                    );
+                                  },
+                                  blockquote: ({ children }) => (
+                                    <blockquote className="border-l-2 border-black/20 pl-3 italic text-black/60 dark:border-white/20 dark:text-white/60">
+                                      {children}
+                                    </blockquote>
+                                  ),
+                                  a: ({ href, children }: React.ComponentPropsWithoutRef<'a'>) => (
+                                    <a
+                                      href={href}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="underline decoration-black/30 underline-offset-2 hover:decoration-black/60 dark:decoration-white/30 dark:hover:decoration-white/60"
+                                    >
+                                      {children}
+                                    </a>
+                                  ),
+                                }}
+                              >
+                                {content}
+                              </ReactMarkdown>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <div ref={messagesEndRef} />
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="max-w-[90%] text-[15px] leading-relaxed text-black/70 dark:text-white/70">
-                {m.content}
-              </div>
-            )}
-          </motion.div>
-        ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {isLoading && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="flex justify-start"
+        {/* Input Area (Always Visible but morphs) */}
+        <motion.div layout="position" className="relative shrink-0">
+          <div
+            className={`flex items-center px-2 ${open ? 'border-t border-black/5 py-3 dark:border-white/5' : 'h-12'}`}
           >
-            <div className="flex items-center gap-2 rounded-2xl bg-black/5 px-4 py-2 dark:bg-white/10">
-              <Loader2 className="h-4 w-4 animate-spin opacity-50" />
-              <span className="text-xs opacity-50">Thinking...</span>
-            </div>
-          </motion.div>
-        )}
-        <div ref={messagesEndRef} />
-      </div>
+            <input
+              ref={inputRef}
+              value={inputValue}
+              onChange={(e) => {
+                setInputValue(e.target.value);
+                onInputChange?.(e.target.value);
+              }}
+              onFocus={() => onOpenChange(true)}
+              onKeyDown={handleKeyDown}
+              placeholder="Ask anything..."
+              className="h-full w-full bg-transparent px-4 text-sm outline-none placeholder:text-black/40 cursor-pointer dark:text-white dark:placeholder:text-white/40"
+            />
 
-      {/* Input Area */}
-      <div className="relative z-10 p-4 lg:p-6">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (input.trim() && !isLoading) {
-              await sendMessage({
-                id: Date.now().toString(),
-                role: 'user',
-                content: input,
-              });
-              setInput('');
-            }
-          }}
-          className="relative flex items-center overflow-hidden rounded-2xl border border-black/5 bg-white/40 p-1 backdrop-blur-xl transition-all duration-300 focus-within:border-purple-500/20 focus-within:bg-white/60 dark:border-white/5 dark:bg-black/20 dark:focus-within:border-purple-400/20 dark:focus-within:bg-black/30"
-        >
-          <input
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Kira..."
-            className="flex-1 bg-transparent px-4 py-3 text-[15px] text-black/80 placeholder-black/30 transition-colors duration-300 outline-none dark:text-white/80 dark:placeholder-white/30"
-          />
-
-          <AnimatePresence>
-            {input ? (
-              <motion.button
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                type="submit"
-                disabled={isLoading}
-                className="mr-1 flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/30 text-black/80 backdrop-blur-md transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 dark:bg-blue-400/20 dark:text-white/80"
-              >
-                <ArrowRight className="h-4 w-4" />
-              </motion.button>
-            ) : (
-              <div className="mr-1 flex items-center gap-1">
-                <button
-                  type="button"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl text-black/40 transition-colors hover:bg-black/5 hover:text-black/60 dark:text-white/40 dark:hover:bg-white/5 dark:hover:text-white/60"
+            {/* Collapsed State Hint (Cmd+K) */}
+            <AnimatePresence>
+              {!open && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="absolute right-4 flex items-center gap-1 text-[10px] font-medium text-black/40 dark:text-white/40"
                 >
-                  <Mic className="h-5 w-5" />
-                </button>
-                <div className="mr-2 hidden h-6 items-center justify-center rounded-lg bg-black/5 px-2 text-[10px] font-medium text-black/30 lg:flex dark:bg-white/5 dark:text-white/30">
-                  ⌘K
-                </div>
-              </div>
-            )}
-          </AnimatePresence>
-        </form>
+                  <span className="flex h-5 w-5 items-center justify-center rounded bg-black/5 dark:bg-white/10">
+                    ⌘
+                  </span>
+                  <span className="flex h-5 w-5 items-center justify-center rounded bg-black/5 dark:bg-white/10">
+                    K
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-        {/* Connection Status (Subtle) - Removed as it's now in the header */}
-      </div>
+            {/* Expanded State Actions */}
+            <AnimatePresence>
+              {open && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.8 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.8 }}
+                  className="flex items-center gap-2 pr-2"
+                >
+                  <button
+                    onClick={() => handleSubmit()}
+                    disabled={!inputValue.trim()}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-black text-white transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 dark:bg-white dark:text-black"
+                  >
+                    <CornerDownLeft className="h-4 w-4" />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </motion.div>
+      </motion.div>
     </div>
   );
 };

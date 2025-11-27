@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { CalendarGrid } from './CalendarGrid';
-import { CommandBar } from './CommandBar';
 import { ThemeToggle } from './ThemeToggle';
 import { UserButton } from '@clerk/nextjs';
 import { CopilotKit } from '@copilotkit/react-core';
+import { KiraWorkspace } from './KiraWorkspace';
+import { AgentChat } from './AgentChat';
 
 const PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 const COPILOTKIT_LICENSE_KEY = process.env.NEXT_PUBLIC_COPILOTKIT_LICENSE_KEY;
@@ -36,152 +36,55 @@ function getThreadId(): string {
 
 export const KiraApp: React.FC = () => {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
-  const [activeMobileView, setActiveMobileView] = useState<'chat' | 'calendar'>('chat');
-  const [isInboxOpen, setIsInboxOpen] = useState(false); // State for Cmd+I
-  const [jumpToTodayTrigger, setJumpToTodayTrigger] = useState(0); // Trigger for T
+  const [commandBarOpen, setCommandBarOpen] = useState(false);
 
   // Get unique thread ID for conversation persistence
   const [threadId] = useState(() => getThreadId());
 
-  // State for CommandBar and Ghost Events
-  const [commandBarOpen, setCommandBarOpen] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [draftEvent, setDraftEvent] = useState<any | null>(null); // Type as CalendarEvent | null in real code
+  // Time Context for Agent
+  const [timeContext, setTimeContext] = useState({
+    current_date: '',
+    current_time: '',
+    timezone: '',
+  });
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  };
+  useEffect(() => {
+    const updateTime = () => {
+      const now = new Date();
+      setTimeContext({
+        current_date: now.toLocaleDateString(),
+        current_time: now.toLocaleTimeString(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+    };
 
-  // Keyboard Shortcuts
+    updateTime(); // Initial
+    const interval = setInterval(updateTime, 60000); // Update every minute
+    return () => clearInterval(interval);
+  }, []);
+
+  // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore if input is focused (except for Cmd+K/Esc)
-      const isInputFocused =
-        document.activeElement?.tagName === 'INPUT' ||
-        document.activeElement?.tagName === 'TEXTAREA';
-
-
-
-      // Cmd+K: Toggle Command Bar (Global)
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      // Toggle Command Bar (Cmd+K)
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
         setCommandBarOpen((prev) => !prev);
-        return;
-      }
-
-      // Cmd+I: Toggle Inbox (Global)
-      if ((e.metaKey || e.ctrlKey) && e.key === 'i') {
-        e.preventDefault();
-        setIsInboxOpen((prev) => !prev);
-        if (activeMobileView === 'chat') setActiveMobileView('calendar'); // Show calendar to see inbox
-        return;
-      }
-
-      // Esc: Blur Input / Close Inbox
-      if (e.key === 'Escape') {
-        if (isInputFocused) {
-          (document.activeElement as HTMLElement).blur();
-        } else if (isInboxOpen) {
-          setIsInboxOpen(false);
-        }
-        return;
-      }
-
-      // Navigation Shortcuts (Only if input NOT focused)
-      if (!isInputFocused) {
-        // T: Jump to Today
-        if (e.key === 't' || e.key === 'T') {
-          e.preventDefault();
-          setJumpToTodayTrigger((prev) => prev + 1);
-          if (activeMobileView === 'chat') setActiveMobileView('calendar');
-        }
-
-        // Cmd+Arrow: Navigate Days (handled in separate effect below)
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isInboxOpen, activeMobileView]);
+  }, []);
 
-  // Simple client-side parser for "Ghost Events"
-  // Simple client-side parser for "Ghost Events"
-  const handleCommandInput = (input: string) => {
-    // Regex to detect various time formats:
-    // 1. "at HH:mm" or "at HH"
-    // 2. "HH:mm" or "HH am/pm" (if it looks like a time)
-    // 3. "tomorrow" / "today"
-
-    const lowerInput = input.toLowerCase();
-    const now = new Date();
-    const targetDate = new Date();
-
-    // Date parsing
-    if (lowerInput.includes('tomorrow')) {
-      targetDate.setDate(now.getDate() + 1);
-    } else if (lowerInput.includes('next week')) {
-      targetDate.setDate(now.getDate() + 7);
-    }
-
-    // Time parsing (more robust)
-    // Matches: 12:30pm, 12pm, 12:30, at 12
-    const timeRegex = /(?:at\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i;
-    const match = input.match(timeRegex);
-
-    if (match) {
-      let hours = parseInt(match[1]);
-      const minutes = match[2] ? parseInt(match[2]) : 0;
-      const meridiem = match[3]?.toLowerCase();
-
-      // Basic validation
-      if (hours >= 0 && hours <= 24 && minutes >= 0 && minutes < 60) {
-        if (meridiem === 'pm' && hours < 12) hours += 12;
-        if (meridiem === 'am' && hours === 12) hours = 0;
-
-        // If user types just "5", assume 5pm if it's currently morning/afternoon, or just context dependent.
-        // For now, let's default to PM if < 7 and no meridiem, unless it's explicitly "am"
-        if (!meridiem && hours < 7 && hours > 0) {
-          hours += 12;
-        }
-
-        targetDate.setHours(hours, minutes, 0, 0);
-        const endDate = new Date(targetDate);
-        endDate.setHours(hours + 1); // Default 1 hour duration
-
-        setDraftEvent({
-          id: 'draft',
-          title:
-            input
-              .replace(timeRegex, '')
-              .replace('tomorrow', '')
-              .replace('today', '')
-              .replace('at', '')
-              .trim() || 'New Event',
-          start: targetDate,
-          end: endDate,
-          type: 'work',
-          description: 'Draft event',
-        });
-        return;
-      }
-    }
-
-    // If no time found, clear draft
-    setDraftEvent(null);
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
 
-  const handleCommandSubmit = () => {
-    // If we have a draft event, confirm it
-    if (draftEvent) {
-      // TODO: Call agent to add event
-      // For now, we rely on the agent to pick it up via chat or we'd call a tool directly
-      // But since we are moving to "Command", we should probably just send it as a message to the agent
-      // and let the agent tool handling take care of it.
-      // However, to make it "instant", we might want to optimistically add it to the state.
-      console.log('Confirmed event:', draftEvent);
-      setDraftEvent(null);
-    }
-    // Also send to agent chat (hidden) or handle command
+  const handleCommandSubmit = (command: string) => {
+    console.log('Command submitted:', command);
+    // In the future, we can handle client-side commands here
+    // For now, the agent handles it via useCopilotChatHeadless_c in AgentChat
   };
 
   if (!PUBLISHABLE_KEY) {
@@ -195,6 +98,7 @@ export const KiraApp: React.FC = () => {
       agent="kira_calendar_agent"
       properties={{
         thread_id: threadId,
+        ...timeContext,
       }}
     >
       <div className={`${theme} h-full w-full`}>
@@ -205,9 +109,9 @@ export const KiraApp: React.FC = () => {
             <div className="absolute -right-[10%] -bottom-[10%] h-[500px] w-[500px] rounded-full bg-blue-200/40 blur-[120px] transition-colors duration-300 dark:bg-blue-900/20" />
           </div>
 
-          {/* Unified Surface: Full Screen Calendar */}
+          {/* Unified Surface: Workspace */}
           <div className="relative z-10 flex h-full w-full flex-col bg-white/30 backdrop-blur-xl transition-all duration-300 dark:bg-white/5">
-            <header className="flex items-center justify-between px-6 py-4">
+            <header className="flex shrink-0 items-center justify-between px-6 py-4">
               <div className="flex items-center gap-4">
                 <h1 className="text-2xl font-bold tracking-tight">Kira</h1>
                 <div className="h-6 w-px bg-black/10 dark:bg-white/10" />
@@ -234,29 +138,17 @@ export const KiraApp: React.FC = () => {
               </div>
             </header>
 
-            <div className="flex-1 overflow-hidden px-4 pb-4">
-              <CalendarGrid
-                isInboxOpen={isInboxOpen}
-                onToggleInbox={() => setIsInboxOpen(!isInboxOpen)}
-                jumpToTodayTrigger={jumpToTodayTrigger}
-                draftEvent={draftEvent}
-              />
+            <div className="flex-1 overflow-hidden">
+              <KiraWorkspace />
             </div>
           </div>
 
-          {/* Command Bar (The Lens) */}
-          <CommandBar
+          {/* Agent Chat Overlay */}
+          <AgentChat
             open={commandBarOpen}
             onOpenChange={setCommandBarOpen}
             onCommand={handleCommandSubmit}
-            onInputChange={handleCommandInput}
           />
-
-          {/* Hidden Agent Chat for State Sync (Optional, or we can keep it for "Context") 
-              For now, we'll keep it hidden but mounted if we need state sync, 
-              but actually CalendarGrid uses useCoAgent so it syncs independently.
-              We might want a "Context Panel" later.
-          */}
         </div>
       </div>
     </CopilotKit>

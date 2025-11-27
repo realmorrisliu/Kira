@@ -11,8 +11,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from copilotkit import LangGraphAGUIAgent
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 from dotenv import load_dotenv
-from langgraph.store.sqlite import AsyncSqliteStore
-from agent import workflow, get_checkpointer
+from langgraph.store.sqlite.aio import AsyncSqliteStore
+from agent import workflow
+from turso_checkpointer import get_turso_checkpointer_from_env
 from pydantic.warnings import UnsupportedFieldAttributeWarning
 
 # CopilotKit's ag-ui models rely on camelCase aliases which trigger noisy
@@ -28,6 +29,7 @@ graph = None
 checkpointer = None
 turso_checkpointer = None
 store = None
+store_cm = None
 
 
 @asynccontextmanager
@@ -36,51 +38,30 @@ async def lifespan(app: FastAPI):
     FastAPI lifespan event handler
     Handles startup and shutdown logic for proper resource management
     """
-    global graph, checkpointer, turso_checkpointer, store
+    global graph, checkpointer, turso_checkpointer, store, store_cm
 
     # Startup: Initialize agent
     print("🚀 Starting Kira agent...")
 
-    # Initialize checkpointer (with Turso sync if configured)
-    checkpointer, turso_checkpointer = await get_checkpointer()
-    print("✓ Checkpointer initialized")
+    # Create data directory
+    os.makedirs("data", exist_ok=True)
 
-    # 🔥 Initialize Store for persistent data (events, tasks)
-    # AsyncSqliteStore provides data persistence across restarts
-    environment = os.getenv("ENVIRONMENT", "dev")
+    # Initialize checkpointer (async version with Turso sync)
+    turso_checkpointer = get_turso_checkpointer_from_env()
+    checkpointer = await turso_checkpointer.get_checkpointer()
+    print("✓ Checkpointer initialized (AsyncSqliteSaver)")
 
-    if environment == "prod":
-        # Production: Check Turso configuration
-        turso_url = os.getenv("TURSO_DATABASE_URL")
-        if not turso_url:
-            raise RuntimeError(
-                "TURSO_DATABASE_URL is required in production. "
-                "Please set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN environment variables."
-            )
-        # TODO: Upgrade to PostgresStore for Turso support
-        # from langgraph.store.postgres import AsyncPostgresStore
-        # store = AsyncPostgresStore(connection_string=turso_url)
+    # Initialize store (async version)
+    store_cm = AsyncSqliteStore.from_conn_string("data/store.db")
+    store = await store_cm.__aenter__()
+    print("✓ Store initialized (AsyncSqliteStore)")
 
-        # Currently using SQLiteStore in production
-        os.makedirs("data", exist_ok=True)
-        store_cm = AsyncSqliteStore.from_conn_string("data/store.db")
-        store = await store_cm.__aenter__()
-        print("⚠ Warning: Using AsyncSqliteStore in production. Upgrade to PostgresStore for Turso support.")
-    else:
-        # Development: SQLite Store
-        os.makedirs("data", exist_ok=True)
-        store_cm = AsyncSqliteStore.from_conn_string("data/store.db")
-        store = await store_cm.__aenter__()
-        print(f"✓ Store initialized (AsyncSqliteStore at data/store.db)")
-
-    # Compile graph with checkpointer and store
-    graph = workflow.compile(
-        checkpointer=checkpointer,
-        store=store  # 🔥 Add Store for data persistence
-    )
+    # Compile graph
+    graph = workflow.compile(checkpointer=checkpointer, store=store)
     print("✓ Graph compiled successfully")
 
-    # Register LangGraph + CopilotKit endpoint with compiled graph
+    # 🔥 Register endpoint after graph is initialized
+    # This needs to be done here to ensure graph is available
     add_langgraph_fastapi_endpoint(
         app=app,
         agent=LangGraphAGUIAgent(
@@ -90,7 +71,7 @@ async def lifespan(app: FastAPI):
         ),
         path="/copilotkit",
     )
-    print("✓ CopilotKit endpoint registered")
+    print("✓ CopilotKit endpoint registered at /copilotkit")
     print("✓ Kira agent ready")
 
     yield
@@ -100,6 +81,9 @@ async def lifespan(app: FastAPI):
 
     if turso_checkpointer:
         await turso_checkpointer.close()
+
+    if store_cm:
+        await store_cm.__aexit__(None, None, None)
 
     print("✓ Kira agent shutdown complete")
 

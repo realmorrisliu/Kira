@@ -81,9 +81,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose, className
   // Sync from props when they change
   useEffect(() => {
     if (preferences?.workingHours) {
-      setStartHour(preferences.workingHours.start);
-      setEndHour(preferences.workingHours.end);
+      if (startHour !== preferences.workingHours.start) {
+        setStartHour(preferences.workingHours.start);
+      }
+      if (endHour !== preferences.workingHours.end) {
+        setEndHour(preferences.workingHours.end);
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preferences]);
 
   const handleSave = () => {
